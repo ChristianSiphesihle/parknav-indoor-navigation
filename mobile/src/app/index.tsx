@@ -1,3 +1,5 @@
+import { Image } from "expo-image";
+import * as ImagePicker from "expo-image-picker";
 import { useEffect, useState } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, TextInput } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -6,19 +8,40 @@ import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { Spacing } from "@/constants/theme";
 import { useTheme } from "@/hooks/use-theme";
-import { clearSpot, loadSpot, ParkingSpot, saveSpot } from "@/services/parking-service";
+import {
+  clearSpot,
+  getPhotoUri,
+  loadSpot,
+  ParkingSpot,
+  saveSpot,
+} from "@/services/parking-service";
 
 export default function HomeScreen() {
   const theme = useTheme();
   const [spot, setSpot] = useState<ParkingSpot | null>(null);
   const [floor, setFloor] = useState("");
   const [bay, setBay] = useState("");
+  const [photoUri, setPhotoUri] = useState<string | null>(null);
 
   useEffect(() => {
     loadSpot()
       .then(setSpot)
       .catch(() => Alert.alert("Error", "Could not load your parking spot."));
   }, []);
+
+  async function handleTakePhoto() {
+    try {
+      const permission = await ImagePicker.requestCameraPermissionsAsync();
+      if (!permission.granted) {
+        Alert.alert("Camera access needed", "Allow camera access in Settings.");
+        return;
+      }
+      const result = await ImagePicker.launchCameraAsync({ quality: 0.5 });
+      if (!result.canceled) setPhotoUri(result.assets[0].uri);
+    } catch {
+      Alert.alert("Error", "Could not open the camera.");
+    }
+  }
 
   async function handleSave() {
     if (!floor.trim() || !bay.trim()) {
@@ -30,21 +53,21 @@ export default function HomeScreen() {
       Alert.alert("Check details", "Use up to 10 letters, numbers, spaces or hyphens.");
       return;
     }
-    const newSpot = { floor: floor.trim(), bay: bay.trim(), savedAt: new Date().toISOString() };
     try {
-      await saveSpot(newSpot);
-      setSpot(newSpot);
+      setSpot(await saveSpot(floor.trim(), bay.trim(), photoUri));
     } catch {
       Alert.alert("Error", "Could not save your parking spot.");
     }
   }
 
   async function handleClear() {
+    if (!spot) return;
     try {
-      await clearSpot();
+      await clearSpot(spot);
       setSpot(null);
       setFloor("");
       setBay("");
+      setPhotoUri(null);
     } catch {
       Alert.alert("Error", "Could not clear your parking spot.");
     }
@@ -72,6 +95,9 @@ export default function HomeScreen() {
               <ThemedText style={styles.center}>
                 Saved {new Date(spot.savedAt).toLocaleString()}
               </ThemedText>
+              {spot.photoName && (
+                <Image source={{ uri: getPhotoUri(spot.photoName) }} style={styles.photo} />
+              )}
               <Pressable style={[styles.box, styles.button]} onPress={handleClear}>
                 <ThemedText style={styles.buttonText}>I found my car</ThemedText>
               </Pressable>
@@ -92,6 +118,12 @@ export default function HomeScreen() {
                 value={bay}
                 onChangeText={setBay}
               />
+              {photoUri && <Image source={{ uri: photoUri }} style={styles.photo} />}
+              <Pressable style={[styles.box, styles.button]} onPress={handleTakePhoto}>
+                <ThemedText style={styles.buttonText}>
+                  {photoUri ? "Retake Photo" : "Add Photo"}
+                </ThemedText>
+              </Pressable>
               <Pressable style={[styles.box, styles.button]} onPress={handleSave}>
                 <ThemedText style={styles.buttonText}>Save My Parking Spot</ThemedText>
               </Pressable>
@@ -110,4 +142,5 @@ const styles = StyleSheet.create({
   box: { padding: Spacing.three, borderRadius: Spacing.three },
   button: { backgroundColor: "#1D5FD1", alignItems: "center" },
   buttonText: { color: "#FFFFFF" },
+  photo: { width: "100%", height: 220, borderRadius: Spacing.three },
 });
